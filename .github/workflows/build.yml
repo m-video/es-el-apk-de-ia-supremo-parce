@@ -1,4 +1,6 @@
 name: Build Android APK
+permissions:
+  contents: read
 on:
   workflow_dispatch:
   push:
@@ -43,6 +45,16 @@ jobs:
           path: llama-source
       - name: Copiar llama.cpp al proyecto
         run: cp -a llama-source "$RUNNER_TEMP/android-project/llama.cpp"
+      - name: Incluir modelo GGUF en el APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          assets="$RUNNER_TEMP/android-project/app/src/main/assets"
+          mkdir -p "$assets"
+          gh release download model-v1 --repo "$GITHUB_REPOSITORY" --pattern model.gguf --dir "$assets"
+          test "$(head -c 4 "$assets/model.gguf")" = GGUF
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
