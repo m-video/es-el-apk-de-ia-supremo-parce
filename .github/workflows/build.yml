@@ -38,6 +38,16 @@ jobs:
             echo "::error::Se necesitan los dos Gradle originales: uno con apply false y otro con com.android.application."
             exit 1
           fi
+          cat > "$dest/gradle.properties" <<'EOF'
+          org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8
+          org.gradle.workers.max=2
+          EOF
+          cat >> "$dest/app/build.gradle" <<'EOF'
+
+          android {
+              androidResources { noCompress += 'gguf' }
+          }
+          EOF
       - uses: actions/checkout@v4
         with:
           repository: ggml-org/llama.cpp
@@ -53,6 +63,14 @@ jobs:
           set -euo pipefail
           assets="$RUNNER_TEMP/android-project/app/src/main/assets"
           mkdir -p "$assets"
+          if ! gh release view model-v1 --repo "$GITHUB_REPOSITORY" --json assets > "$RUNNER_TEMP/release.json"; then
+            echo "::error::No se encontró la release publicada con etiqueta model-v1 en este repositorio. Crea la release y adjunta model.gguf."
+            exit 1
+          fi
+          if ! jq -e 'any(.assets[]; .name == "model.gguf")' "$RUNNER_TEMP/release.json" > /dev/null; then
+            echo "::error::La release model-v1 existe, pero falta el archivo adjunto model.gguf."
+            exit 1
+          fi
           gh release download model-v1 --repo "$GITHUB_REPOSITORY" --pattern model.gguf --dir "$assets"
           test "$(head -c 4 "$assets/model.gguf")" = GGUF
       - uses: actions/setup-java@v4
@@ -82,7 +100,7 @@ jobs:
           gradle-version: '8.9'
       - name: Compilar APK
         working-directory: ${{ runner.temp }}/android-project
-        run: gradle :app:assembleDebug --stacktrace
+        run: gradle :app:assembleDebug --no-daemon --max-workers=2 --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: MiIA-Llama-APK
